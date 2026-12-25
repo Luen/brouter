@@ -8,12 +8,15 @@ import org.junit.ClassRule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -314,6 +317,81 @@ public class RouteServerTest {
     httpConnection.connect();
 
     Assert.assertEquals(HttpURLConnection.HTTP_NOT_FOUND, httpConnection.getResponseCode());
+  }
+
+  @Test
+  public void logHasNoLocationOrIpAddress() throws Exception {
+    String query = "lonlats=8.723037,50.000491%7C8.712737,50.002899&profile=trekking&format=geojson";
+    assertPrivateLog("/brouter?" + query, "status=200 -> GET /brouter");
+    assertPrivateLog("/?" + query, "status=200 -> GET /");
+    // parameters are also accepted within the path
+    assertPrivateLog("/brouter&" + query, "status=200 -> GET (other path)");
+    assertPrivateLog("/brouter%3F" + query, "status=200 -> GET (other path)");
+    assertPrivateLog("/8.723037,50.000491", "status=404 -> GET (other path)");
+    // exception messages quote the value
+    assertPrivateLog("/brouter?lonlats=8.723037x,50.000491%7C8.712737,50.002899&profile=trekking", "status=500 -> GET /brouter");
+    assertPrivateLog("/brouter?" + query + "&straight=8.723037", "status=200 -> GET /brouter");
+    assertPrivateLog("/brouter?" + query.replace("geojson", "8.723037"), "status=200 -> GET /brouter");
+    // a point without map data
+    assertPrivateLog("/brouter?lonlats=8.723037,20.000491%7C8.712737,20.002899&profile=trekking", "status=400 -> GET /brouter");
+  }
+
+  @Test
+  public void fullRequestLogCanBeEnabled() throws Exception {
+    System.setProperty("logFullRequests", "true");
+    try {
+      String log = captureLog("/brouter?lonlats=8.723037,50.000491%7C8.712737,50.002899&profile=trekking");
+      Assert.assertTrue(log, log.contains("ip=203.0.113.7"));
+      Assert.assertTrue(log, log.contains("lonlats=8.723037,50.000491"));
+    } finally {
+      System.clearProperty("logFullRequests");
+    }
+  }
+
+  @Test
+  public void describeRequestHidesUnknownParts() {
+    Assert.assertEquals("(malformed request)", RouteServer.describeRequest(null));
+    Assert.assertEquals("(malformed request)", RouteServer.describeRequest("8.723037,50.000491"));
+    Assert.assertEquals("(other method) (other path)", RouteServer.describeRequest("8.723037 50.000491 HTTP/1.1"));
+    Assert.assertEquals("POST /brouter/profile", RouteServer.describeRequest("POST /brouter/profile/custom_1 HTTP/1.1"));
+    Assert.assertEquals("GET /brouter/suspects", RouteServer.describeRequest("GET /brouter/suspects/world/123 HTTP/1.1"));
+  }
+
+  private static void assertPrivateLog(String target, String expectedEnd) throws Exception {
+    String log = captureLog(target);
+    Assert.assertTrue(log, log.contains(expectedEnd + System.lineSeparator()));
+    for (String secret : new String[]{"8.72", "8.71", "50.00", "20.00", "lonlats", "203.0.113", "127.0.0", "ip="}) {
+      Assert.assertFalse(secret + " found in: " + log, log.contains(secret));
+    }
+  }
+
+  /**
+   * Everything written to stdout and stderr for one request
+   */
+  private static String captureLog(String target) throws Exception {
+    PrintStream originalOut = System.out;
+    PrintStream originalErr = System.err;
+    ByteArrayOutputStream log = new ByteArrayOutputStream();
+    PrintStream capture = new PrintStream(log, true, "UTF-8");
+    System.setOut(capture);
+    System.setErr(capture);
+    try {
+      try (Socket socket = new Socket(host, Integer.parseInt(port))) {
+        socket.getOutputStream().write(("GET " + target + " HTTP/1.1\r\nHost: localhost\r\n"
+          + "X-Forwarded-For: 203.0.113.7\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        socket.getInputStream().readAllBytes();
+      }
+      // the request is logged after the connection was closed
+      for (int i = 0; i < 100 && !log.toString("UTF-8").contains(" -> "); i++) {
+        Thread.sleep(50);
+      }
+      // let the rest of the line arrive
+      Thread.sleep(50);
+    } finally {
+      System.setOut(originalOut);
+      System.setErr(originalErr);
+    }
+    return log.toString("UTF-8");
   }
 
   private static String buildLargePolygon() {

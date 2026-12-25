@@ -15,6 +15,7 @@ import java.net.Socket;
 import java.net.URLDecoder;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -39,6 +40,10 @@ import btools.util.StackSampler;
 public class RouteServer extends Thread implements Comparable<RouteServer> {
   public static final String PROFILE_UPLOAD_URL = "/brouter/profile";
   public static final String ROUTING_URL = "/brouter";
+  private static final String SUSPECTS_URL = "/brouter/suspects";
+  private static final List<String> LOGGED_METHODS = Arrays.asList("GET", "HEAD", "POST", "PUT", "OPTIONS");
+  private static final List<String> LOGGED_PATHS = Arrays.asList(
+    "/", ROUTING_URL, PROFILE_UPLOAD_URL, SUSPECTS_URL, "/robots.txt", "/favicon.ico");
   static final String HTTP_STATUS_OK = "200 OK";
   static final String HTTP_STATUS_BAD_REQUEST = "400 Bad Request";
   static final String HTTP_STATUS_FORBIDDEN = "403 Forbidden";
@@ -52,6 +57,7 @@ public class RouteServer extends Thread implements Comparable<RouteServer> {
   private RoutingEngine cr = null;
   private volatile boolean terminated;
   private long starttime;
+  private String httpStatus;
 
   private static Object threadPoolSync = new Object();
   private static boolean debug = Boolean.getBoolean("debugThreadPool");
@@ -229,7 +235,7 @@ public class RouteServer extends Thread implements Comparable<RouteServer> {
           bw.flush();
           return;
         }
-      } else if (url.startsWith("/brouter/suspects")) {
+      } else if (url.startsWith(SUSPECTS_URL)) {
         writeHttpHeader(bw, url.endsWith(".json") ? "application/json" : "text/html", HTTP_STATUS_OK);
         SuspectManager.process(url, bw);
         return;
@@ -300,8 +306,12 @@ public class RouteServer extends Thread implements Comparable<RouteServer> {
         bw.flush();
       } catch (IOException _ignore) {
       }
-      System.out.println("RouteServer got exception (will continue): " + e);
-      e.printStackTrace();
+      if (logFullRequests()) {
+        System.out.println("RouteServer got exception (will continue): " + e);
+        e.printStackTrace();
+      } else {
+        System.out.println("RouteServer got exception (will continue): " + describeWithoutMessage(e));
+      }
     } finally {
       cr = null;
       if (br != null)
@@ -325,7 +335,13 @@ public class RouteServer extends Thread implements Comparable<RouteServer> {
       }
       long t = System.currentTimeMillis();
       long ms = t - starttime;
-      System.out.println(formattedTimeStamp(t) + sessionInfo + " ip=" + sIp + " ms=" + ms + " -> " + getline);
+      if (logFullRequests()) {
+        System.out.println(formattedTimeStamp(t) + sessionInfo + " ip=" + sIp + " ms=" + ms + " -> " + getline);
+      } else {
+        String statusCode = httpStatus == null ? "-" : httpStatus.substring(0, 3);
+        System.out.println(formattedTimeStamp(t) + (sessionInfo == null ? "   -" : sessionInfo)
+          + " ms=" + ms + " status=" + statusCode + " -> " + describeRequest(getline));
+      }
     }
   }
 
@@ -438,6 +454,51 @@ public class RouteServer extends Thread implements Comparable<RouteServer> {
     return queryIdx < 0 ? url : url.substring(0, queryIdx);
   }
 
+  /**
+   * Request lines hold the coordinates of a route and the caller's address is personal data, so both
+   * are only logged when this is switched on for debugging (-DlogFullRequests=true).
+   */
+  private static boolean logFullRequests() {
+    return Boolean.getBoolean("logFullRequests");
+  }
+
+  /**
+   * Method and endpoint of a request line, safe to log. Both are picked from fixed lists, because
+   * parameters are also accepted within the path (e.g. "/brouter%3Flonlats=..." or "/&lonlats=...").
+   */
+  static String describeRequest(String requestLine) {
+    String[] parts = requestLine == null ? new String[0] : requestLine.split(" ");
+    if (parts.length < 2) {
+      return "(malformed request)";
+    }
+    String method = LOGGED_METHODS.contains(parts[0]) ? parts[0] : "(other method)";
+    String path = getUrlPath(parts[1]);
+    if (path.startsWith(PROFILE_UPLOAD_URL + "/")) {
+      path = PROFILE_UPLOAD_URL;
+    } else if (path.startsWith(SUSPECTS_URL)) {
+      path = SUSPECTS_URL;
+    }
+    return method + " " + (LOGGED_PATHS.contains(path) ? path : "(other path)");
+  }
+
+  /**
+   * Stack trace without the exception messages, which can quote request parameters
+   * (e.g. a NumberFormatException for a malformed coordinate).
+   */
+  private static String describeWithoutMessage(Throwable e) {
+    StringBuilder sb = new StringBuilder(e.getClass().getName());
+    int depth = 0;
+    for (Throwable t = e; t != null && depth < 10; t = t.getCause(), depth++) {
+      if (depth > 0) {
+        sb.append("\nCaused by: ").append(t.getClass().getName());
+      }
+      for (StackTraceElement frame : t.getStackTrace()) {
+        sb.append("\n\tat ").append(frame);
+      }
+    }
+    return sb.toString();
+  }
+
   private static boolean isBodyRequest(String method) {
     return "POST".equals(method) || "PUT".equals(method);
   }
@@ -503,19 +564,20 @@ public class RouteServer extends Thread implements Comparable<RouteServer> {
     return "true".equals(System.getProperty("usePOSTRequests"));
   }
 
-  private static void writeHttpHeader(BufferedWriter bw, String status) throws IOException {
+  private void writeHttpHeader(BufferedWriter bw, String status) throws IOException {
     writeHttpHeader(bw, "text/plain", status);
   }
 
-  private static void writeHttpHeader(BufferedWriter bw, String mimeType, String status) throws IOException {
+  private void writeHttpHeader(BufferedWriter bw, String mimeType, String status) throws IOException {
     writeHttpHeader(bw, mimeType, null, status);
   }
 
-  private static void writeHttpHeader(BufferedWriter bw, String mimeType, String fileName, String status) throws IOException {
+  private void writeHttpHeader(BufferedWriter bw, String mimeType, String fileName, String status) throws IOException {
     writeHttpHeader(bw, mimeType, fileName, null, status);
   }
 
-  private static void writeHttpHeader(BufferedWriter bw, String mimeType, String fileName, String headers, String status) throws IOException {
+  private void writeHttpHeader(BufferedWriter bw, String mimeType, String fileName, String headers, String status) throws IOException {
+    httpStatus = status;
     // http-header
     bw.write(String.format("HTTP/1.1 %s\r\n", status));
     bw.write("Connection: close\r\n");

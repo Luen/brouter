@@ -11,6 +11,9 @@ services:
     volumes:
       - "./misc/scripts/segments4:/segments4"
       - "./logs:/var/log"
+    # Debugging only: logs IP addresses and coordinates (see README.md)
+    # environment:
+    #   JDK_JAVA_OPTIONS: "-DlogFullRequests=true"
     restart: unless-stopped
     logging:
       driver: "json-file"
