@@ -43,8 +43,15 @@ jobs:
 
     # The USERNAME and TOKEN need to correspond to the credentials environment variables used in
     # the publishing section of your build.gradle
+    # GitHub Packages rejects a version that was published before, so use the
+    # release tag (v1.7.11-fork.2 -> 1.7.11-fork.2) instead of the project version
     - name: Publish to GitHub Packages
-      run: ./gradlew publish
+      run: |
+        if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          ./gradlew publish -PreleaseVersion="${GITHUB_REF_NAME#v}"
+        else
+          ./gradlew publish
+        fi
       env:
         USERNAME: ${{ github.actor }}
         TOKEN: ${{ secrets.GITHUB_TOKEN }}
