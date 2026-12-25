@@ -200,7 +200,7 @@ public class RoutingParamCollector {
               if (wplist.size() > v) wplist.get(v).wpttype = MatchedWaypoint.WAYPOINT_TYPE_DIRECT;
             }
           } catch (Exception ex) {
-            System.err.println("error " + ex.getStackTrace()[0].getLineNumber() + " " + ex.getStackTrace()[0] + "\n" + ex);
+            System.err.println("error " + ex.getStackTrace()[0].getLineNumber() + " " + ex.getStackTrace()[0] + "\n" + ex.getClass().getName());
           }
         } else if (key.equals("pois")) {
           rctx.poipoints = readPoisList(value);

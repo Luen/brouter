@@ -197,25 +197,29 @@ The API endpoints exposed by this HTTP server are documented in the
 file.
 
 The server emits log data for each routing request on stdout. For each routing
-request a line with the following eight fields is printed. The fields are
-separated by whitespace.
+request a line with the following fields is printed. The fields are separated
+by whitespace. Coordinates and IP addresses are not logged.
 
 - timestamp, in ISO8601 format, e.g. `2024-05-14T21:11:26.499+02:00`
 - current server session count (integer number 1-999) or "new" when a new
   IP address is detected
-- IP address (IPv4 or IPv6), prefixed by `ip=`
 - duration of routing request in ms, prefixed by `ms=`
+- HTTP status code of the response, prefixed by `status=`
 - divider `->`
 - HTTP request method
-- HTTP request URL
-- HTTP request version
+- endpoint, without parameters (`(other path)` when it is not a known one)
 
 Example log output:
 
 ```
-2024-05-14T21:11:26.499+02:00 new ip=127.0.0.1 ms=189 -> GET /brouter?lonlats=13.377485,52.516247%7C13.351221,52.515004&profile=trekking&alternativeidx=0&format=geojson HTTP/1.1
-2024-05-14T21:11:33.229+02:00   1 ip=127.0.0.1 ms=65 -> GET /brouter?lonlats=13.377485,52.516247%7C13.351221,52.515004&profile=trekking&alternativeidx=0&format=geojson HTTP/1.1
+2024-05-14T21:11:26.499+02:00 new ms=189 status=200 -> GET /brouter
+2024-05-14T21:11:33.229+02:00   1 ms=65 status=200 -> GET /brouter
 ```
+
+For debugging, `-DlogFullRequests=true` logs the IP address (`ip=`), the full
+request line and exception messages instead. This records where people are, so
+switch it off and delete the log afterwards. With Docker, set it with
+`-e JDK_JAVA_OPTIONS=-DlogFullRequests=true`, which keeps the other JVM options.
 
 ## BRouter with Docker
 

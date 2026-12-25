@@ -98,7 +98,7 @@ public class ServerHandler extends RequestHandler {
     } else if ("csv".equals(format)) {
       result = new FormatCsv(rc).format(track);
     } else {
-      System.out.println("unknown track format '" + format + "', using default");
+      System.out.println("unknown track format, using default");
       //result = track.formatAsGpx();
       result = new FormatGpx(rc).format(track);
     }

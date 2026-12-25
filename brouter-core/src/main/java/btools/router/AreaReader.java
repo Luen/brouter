@@ -135,7 +135,7 @@ public class AreaReader {
           used++;
       }
     } catch (Exception e) {
-      System.err.println("AreaReader: after " + used + "/" + count + " " + e.getMessage());
+      System.err.println("AreaReader: after " + used + "/" + count + " " + e.getClass().getName());
       ais.clear();
     } finally {
       if (pf != null)
@@ -197,7 +197,7 @@ public class AreaReader {
         return true;
       }
     } catch (Exception e) {
-      System.err.println("AreaReader: " + e.getMessage());
+      System.err.println("AreaReader: " + e.getClass().getName());
     }
     return false;
   }
